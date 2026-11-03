@@ -108,7 +108,7 @@ python encoder_attack.py
 
 ## Author
 
-**Kavyaa** — Final-year B.E. Artificial Intelligence & Data Science
+**Kavyaa More** — Final-year B.E. Artificial Intelligence & Data Science
 
 Building at the intersection of computer vision, deep learning security, and digital privacy.
 

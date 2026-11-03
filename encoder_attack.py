@@ -9,6 +9,7 @@ import torch.nn as nn
 import numpy as np
 import clip
 from PIL import Image
+import lpips
 import requests
 from skimage.metrics import peak_signal_noise_ratio as compute_psnr
 from skimage.metrics import structural_similarity as compute_ssim
@@ -24,6 +25,9 @@ def main():
     print(f"[*] Initializing CLIP (ViT-B/32) on device: {device.upper()}")
     model, preprocess = clip.load("ViT-B/32", device=device)
 
+    # Initialize LPIPS model
+    loss_fn_lpips = lpips.LPIPS(net='alex').to(device)
+
     # 2. Load Sample Image
     url = "https://images.cocodataset.org/test-stuff2017/000000028352.jpg"
     print(f"[*] Downloading test image from COCO dataset...")
@@ -37,8 +41,8 @@ def main():
         base_l2norm = torch.nn.functional.normalize(base_features, p=2, dim=1)
 
     # 4. Hyperparameters
-    epsilon = 0.03
-    num_steps = 30
+    epsilon = 0.01
+    num_steps = 60
     alpha = 2 * (epsilon / num_steps)
 
     print(f"[*] Running PGD Attack (epsilon={epsilon}, steps={num_steps}, alpha={alpha:.4f})...")
@@ -76,8 +80,14 @@ def main():
         final_l2norm = torch.nn.functional.normalize(final_features, p=2, dim=1)
         final_similarity = torch.nn.functional.cosine_similarity(base_l2norm, final_l2norm, dim=1).item()
 
+        #Compute LPIPS 
+        image_lpips_input = image * 2.0 - 1.0
+        pgd_lpips_input = pgd_copy * 2.0 - 1.0
+        lpips_val = loss_fn_lpips(image_lpips_input, pgd_lpips_input).item()
+
     orig_np = tensor_to_numpy(image)
     adv_np = tensor_to_numpy(pgd_copy)
+    
     
     psnr_val = compute_psnr(orig_np, adv_np)
     ssim_val = compute_ssim(orig_np, adv_np, channel_axis=2)
@@ -90,7 +100,8 @@ def main():
     print(f" Final Cosine Similarity   : {final_similarity:.4f}")
     print(f" PSNR (Distortion Power)   : {psnr_val:.2f} dB")
     print(f" SSIM (Visual Fidelity)    : {ssim_val:.4f}")
-    print("-"*45)
+    print(f" LPIPS (Perceptual Similarity) : {lpips_val:.4f}")
+    print("-"*50)
     
     if final_similarity < 0.5:
         print(" [✓] Status: SUCCESS! Robust semantic drift achieved.")
@@ -98,6 +109,11 @@ def main():
         print(" [!] Status: Similarity remains high. Adjust epsilon/steps.")
     print("="*45 + "\n")
 
+    if lpips_val < 0.1:
+        print(" [✓] Perceptual Quality: EXCELLENT (Nearly imperceptible)")
+    else:
+        print(" [!] Perceptual Quality: Noticeable distortion")
+    print("="*50 + "\n")
     # 8. Save Artifacts
     Image.fromarray(adv_np).save("adversarial_imgsecure.png")
     
