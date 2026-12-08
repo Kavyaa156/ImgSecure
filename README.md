@@ -36,6 +36,31 @@ Both attacks were executed under an identical perturbation budget ($\epsilon = 0
 
 * **Key Engineering Insight:** Iterative multi-step optimization (**PGD**) successfully warps Vision Transformer self-attention maps and collapses embedding similarity, whereas single-step gradient jumps (**FGSM**) lack the precision required for complex multimodal spaces. Both methods maintain an **SSIM > 0.99**, ensuring absolute visual stealth.
 
+### Transformation Robustness Evaluation (`robustness_test.py`)
+
+To test whether CLIP-space perturbations survive common sharing and editing pipelines, `adversarial_imgsecure.png` was evaluated against the clean reference image (`000000028352.jpg`) using cosine similarity on normalized `clip-vit-base-patch32` embeddings. Transformations pushing similarity **$\ge 0.75$** are flagged as **FAILED** (perturbation weakened enough that embeddings drift back toward the clean reference):
+
+| Transformation | Cosine Similarity | Status |
+| :--- | :---: | :--- |
+| **Baseline (No Transform)** | `0.6619` | Protected |
+| **Screenshot Sim (PNG)** | `0.6619` | Protected |
+| **Brightness / Contrast (+5%)** | `0.6790` | Protected |
+| **Gaussian Noise ($\sigma = 4$)** | `0.7005` | Protected |
+| **JPEG Compression (Q=90)** | `0.7238` | Protected |
+| **JPEG Compression (Q=75)** | `0.7568` | **Failed** ($\ge 0.75$) |
+| **Resize 50% $\rightarrow$ 100%** | `0.7689` | **Failed** ($\ge 0.75$) |
+| **JPEG Compression (Q=50)** | `0.8077` | **Failed** ($\ge 0.75$) |
+
+---
+
+## ⚠️ Limitations
+
+Documenting boundary conditions clarifies where current Phase 1 protections hold and where stronger defenses are needed:
+
+- **JPEG Compression Breakdown (`Q <= 75`):** Protection remains intact at high quality (`Q=90`, `0.7238`) but fails at `Q=75` (`0.7568`) and degrades further at `Q=50` (`0.8077`) as DCT block quantization attenuates subtle perturbations.
+- **Spatial Resizing Vulnerability:** Downsampling to 50% and upsampling back to 100% (`0.7689`) smooths local pixel perturbations and breaks protection.
+- **Single-Encoder & Non-EoT Scope:** Perturbations are crafted against a single CLIP vision encoder (`clip-vit-base-patch32`) without Expectation over Transformation (EoT) training or perceptual loss terms (such as LPIPS), meaning transferability to other models or downstream generators is not yet guaranteed.
+
 ---
 
 ## 📂 Project Structure
@@ -52,6 +77,7 @@ IMGSECURE/
 ├── test_images/            # Sample images for testing
 ├── analyze.py              # CLI entry point for forensics
 ├── encoder_attack.py       # PGD & FGSM CLIP encoder immunization pipeline
+├── robustness_test.py        # CLIP embedding robustness evaluation
 └── README.md
 
 ```
@@ -92,6 +118,13 @@ python encoder_attack.py
 ```
 
 *(Outputs protected adversarial images and amplified noise maps to your workspace).*
+
+### Run Transformation Robustness Suite
+
+```bash
+python robustness_test.py
+
+```
 
 ---
 
