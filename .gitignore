@@ -8,3 +8,4 @@ prediction_*.png
 test_images/
 adversarial_image.png
 adversarial_noise.png
+output/
