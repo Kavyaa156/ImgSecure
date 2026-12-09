@@ -34,11 +34,11 @@ Both attacks were executed under an identical perturbation budget ($\epsilon = 0
 | **FGSM** *(Single-Step)* | `0.8093` | `37.20` | `0.9925` | Moderate drift; single-step noise absorbed by transformer patch attention. |
 | **PGD** *(Iterative, 30 Steps)* | `0.4980` | `38.14` | `0.9938` | **Success!** Robust semantic drift achieved below the $0.5$ threshold. |
 
-* **Key Engineering Insight:** Iterative multi-step optimization (**PGD**) successfully warps Vision Transformer self-attention maps and collapses embedding similarity, whereas single-step gradient jumps (**FGSM**) lack the precision required for complex multimodal spaces. Both methods maintain an **SSIM > 0.99**, ensuring absolute visual stealth.
+- **Key Engineering Insight:** Iterative multi-step optimization (**PGD**) successfully warps Vision Transformer self-attention maps and collapses embedding similarity, whereas single-step gradient jumps (**FGSM**) lack the precision required for complex multimodal spaces. Both methods maintain an **SSIM > 0.99**, ensuring absolute visual stealth.
 
 ### Transformation Robustness Evaluation (`robustness_test.py`)
 
-To test whether CLIP-space perturbations survive common sharing and editing pipelines, `adversarial_imgsecure.png` was evaluated against the clean reference image (`000000028352.jpg`) using cosine similarity on normalized `clip-vit-base-patch32` embeddings. Transformations pushing similarity **$\ge 0.75$** are flagged as **FAILED** (perturbation weakened enough that embeddings drift back toward the clean reference):
+To test whether CLIP-space perturbations survive common sharing and editing pipelines, `adversarial_imgsecure.png` was evaluated against the clean reference image (`original_img.jpeg`) using cosine similarity on normalized `clip-vit-base-patch32` embeddings. Transformations pushing similarity **$\ge 0.75$** are flagged as **FAILED** (perturbation weakened enough that embeddings drift back toward the clean reference):
 
 | Transformation | Cosine Similarity | Status |
 | :--- | :---: | :--- |
@@ -51,39 +51,70 @@ To test whether CLIP-space perturbations survive common sharing and editing pipe
 | **Resize 50% $\rightarrow$ 100%** | `0.7689` | **Failed** ($\ge 0.75$) |
 | **JPEG Compression (Q=50)** | `0.8077` | **Failed** ($\ge 0.75$) |
 
+### Quality Tuning & Candidate Trade-Offs (`quality_tuning.py` & `transform_check.py`)
+
+To refine visual imperceptibility alongside semantic drift, PGD configurations were tuned across $\epsilon$, step count / step size ($\alpha$), and a perceptual loss weight ($\lambda_{\text{LPIPS}}$) in `total_loss = drift_loss + lambda_lpips * lpips_loss`, evaluated against target thresholds of **`PSNR > 35 dB`**, **`SSIM > 0.95`**, and **`LPIPS < 0.05`**, while keeping CLIP cosine similarity below **`0.75`**:
+
+| Configuration | Clean `cos` | `PSNR` (dB) | `SSIM` | `LPIPS` | Targets Met | Trade-Off Notes |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| `base_eps0.030_s30` | `-0.1768` | `33.86` | `0.9043` | `0.1527` | `False` | Strong drift, misses all visual quality targets |
+| `eps0.020_s30` | `-0.2379` | `36.91` | `0.9495` | `0.0756` | `False` | Strong negative `cos`; slightly short on `SSIM` and `LPIPS` |
+| `eps0.015_s30` | `-0.1018` | `39.23` | `0.9693` | `0.0455` | `True` | First run to meet all visual targets via tighter $\epsilon$ (`0.015`) |
+| `eps0.020_s60_a0.0010` | `0.0148` | `37.19` | `0.9528` | `0.0664` | `False` | Finer steps pass `SSIM > 0.95`; `LPIPS` stays above `0.05` |
+| `eps0.020_s90_a0.0007` | `-0.0629` | `37.05` | `0.9514` | `0.0723` | `False` | Negative `cos` returns; `LPIPS` still above `0.05` |
+| `lpips0.0_eps0.020_s60` | `0.0148` | `37.19` | `0.9528` | `0.0664` | `False` | Unregularized `eps=0.020, s60` reference |
+| `lpips0.5_eps0.020_s60` | `0.0229` | `37.25` | `0.9536` | `0.0126` | `True` | `LPIPS` drops sharply with minimal shift in `cos` |
+| `lpips1.5_eps0.020_s60` | `0.0513` | `37.36` | `0.9546` | `0.0061` | `True` | Very low `LPIPS`; clean `cos` rises to `0.0513` |
+| `lpips3.0_eps0.020_s60` | `0.0189` | `37.53` | `0.9561` | `0.0040` | `True` | Best perceptual stealth in sweep (`LPIPS = 0.0040`) |
+
+Three representative candidates were then validated across the transformation suite (`< 0.75` = protected):
+
+| Transformation | `base_eps0.030_s30` | `eps0.015_s30` | `lpips3.0_eps0.020_s60` |
+| :--- | :---: | :---: | :---: |
+| `clean_adv` | `-0.2175` (Pass) | `-0.0891` (Pass) | `-0.0904` (Pass) |
+| `png` | `-0.2175` (Pass) | `-0.0891` (Pass) | `-0.0904` (Pass) |
+| `brightness_contrast` | `0.0091` (Pass) | `0.1650` (Pass) | `0.1931` (Pass) |
+| `gaussian_noise` | `-0.0738` (Pass) | `0.1749` (Pass) | `0.4203` (Pass) |
+| `jpeg_q90` | `0.1969` (Pass) | `0.3730` (Pass) | `0.3377` (Pass) |
+| `jpeg_q75` | `0.4078` (Pass) | `0.5011` (Pass) | `0.6613` (Pass) |
+| `jpeg_q50` | `0.6129` (Pass) | `0.7912` (**Fail**) | `0.8266` (**Fail**) |
+| `resize_50_100` | `0.5299` (Pass) | `0.6618` (Pass) | `0.6427` (Pass) |
+
+- **Final Choice Justification:** **`lpips3.0_eps0.020_s60`** is selected as the primary stealth-tuned configuration (`LPIPS = 0.0040`, `PSNR = 37.53 dB`, `SSIM = 0.9561`, passing 7/8 transforms) when minimizing visible distortion is priority one. **`eps0.015_s30`** (`PSNR = 39.23 dB`, `SSIM = 0.9693`, `LPIPS = 0.0455`) serves as a stronger unregularized fallback under noise (`0.1749` vs. `0.4203`) and compression (`0.5011` at `Q=75`, `0.7912` at `Q=50`), while `base_eps0.030_s30` passes all 8 transforms (`0.6129` at `Q=50`) at the cost of visible quality (`LPIPS = 0.1527`).
+
 ---
 
 ## ⚠️ Limitations
 
 Documenting boundary conditions clarifies where current Phase 1 protections hold and where stronger defenses are needed:
 
-- **JPEG Compression Breakdown (`Q <= 75`):** Protection remains intact at high quality (`Q=90`, `0.7238`) but fails at `Q=75` (`0.7568`) and degrades further at `Q=50` (`0.8077`) as DCT block quantization attenuates subtle perturbations.
-- **Spatial Resizing Vulnerability:** Downsampling to 50% and upsampling back to 100% (`0.7689`) smooths local pixel perturbations and breaks protection.
-- **Single-Encoder & Non-EoT Scope:** Perturbations are crafted against a single CLIP vision encoder (`clip-vit-base-patch32`) without Expectation over Transformation (EoT) training or perceptual loss terms (such as LPIPS), meaning transferability to other models or downstream generators is not yet guaranteed.
+- **Aggressive JPEG Compression (`Q=50`) & Perceptual Regularization Trade-Off:** Both visual-target candidates fail at `jpeg_q50` (`0.7912` for `eps0.015_s30` and `0.8266` for `lpips3.0_eps0.020_s60`), and `lpips3.0_eps0.020_s60` shows higher drift than `eps0.015_s30` under Gaussian noise (`0.4203` vs. `0.1749`) and `jpeg_q75` (`0.6613` vs. `0.5011`) because perceptual constraints trade off some drift margin for visual stealth.
+- **Spatial Resizing & Baseline Compression:** Resizing (`50% -> 100%`) and `Q=75` remain stress points on the baseline benchmark (`0.7689` and `0.7568`), even where `224x224` candidate checks stay below `0.75`.
+- **Single-Encoder & Non-EoT Scope:** Perturbations are optimized against a single CLIP vision encoder (`clip-vit-base-patch32`) without Expectation over Transformation (EoT) training, and quality tuning benchmarks were evaluated on a `224x224` reference image, so cross-model transferability and multi-image generalization remain Phase 2 targets.
 
 ---
 
 ## 📂 Project Structure
 
-
-```
-
+```text
 IMGSECURE/
 ├── modules/
-│   ├── ela.py              # Error Level Analysis (Phase 0)
-│   ├── metadata.py         # EXIF metadata extraction (Phase 0)
-│   └── noise.py            # Noise pattern analysis (Phase 0)
-├── output/                 # Generated forensic and adversarial artifacts
+│   ├── ela.py              # Error Level Analysis 
+│   ├── metadata.py         # EXIF metadata extraction 
+│   └── noise.py            # Noise pattern analysis 
+├── output/                 # Generated forensic, tuning, and adversarial artifacts
 ├── test_images/            # Sample images for testing
 ├── analyze.py              # CLI entry point for forensics
 ├── encoder_attack.py       # PGD & FGSM CLIP encoder immunization pipeline
-├── robustness_test.py        # CLIP embedding robustness evaluation
+├── robustness_test.py           # Baseline transformation robustness evaluation
+├── quality_tuning.py       # PGD + LPIPS quality vs. drift hyperparameter sweep
+├── transform_check.py      # Post-transform validation for tuned candidates
+├── resnet.py               # ResNet-50 batch inference & prediction plots
+├── train.py                # Environment/GPU check & training scaffold
 └── README.md
-
 ```
 
 ---
-
 ## 🚀 Setup & Installation
 
 Clone the repository and install the required dependencies:
@@ -93,7 +124,7 @@ git clone [https://github.com/Kavyaa156/ImgSecure.git](https://github.com/Kavyaa
 cd ImgSecure
 python -m venv .venv
 source .venv/bin/activate       # Windows: .venv\Scripts\activate
-pip install torch torchvision ftfy regex tqdm scikit-image pillow opencv-python numpy matplotlib
+pip install torch torchvision ftfy regex tqdm scikit-image pillow opencv-python numpy matplotlib lpips
 
 ```
 
@@ -126,13 +157,21 @@ python robustness_test.py
 
 ```
 
+### Run Quality Tuning & Candidate Transform Validation
+
+```bash
+python quality_tuning.py
+python transform_check.py
+
+```
+
 ---
 
 ## 🧰 Tech Stack
 
-* **Deep Learning & Neural Networks:** PyTorch, torchvision, OpenAI CLIP (`ViT-B/32`), PyTorch Autograd & Computational Graphs
+* **Deep Learning & Neural Networks:** PyTorch, torchvision, OpenAI CLIP (`ViT-B/32`), LPIPS perceptual metric, PyTorch Autograd & Computational Graphs
 * **Computer Vision & Image Processing:** OpenCV (`cv2`), Pillow (`PIL`), NumPy, Scikit-Image (`skimage` for PSNR/SSIM structural metrics)
-* **Adversarial Optimization & Security:** Projected Gradient Descent (PGD), Fast Gradient Sign Method (FGSM), L₂-norm clipping, Epsilon-ball tensor projections
+* **Adversarial Optimization & Security:** Projected Gradient Descent (PGD), Fast Gradient Sign Method (FGSM), perceptual loss regularization ($\lambda_{\text{LPIPS}}$), L₂-norm clipping, Epsilon-ball tensor projections
 * **Image Forensics (Phase 0):** Error Level Analysis (ELA), EXIF metadata inspection, high-frequency spatial noise filtering via Gaussian blurring
 * **Development Environment & Utilities:** Python, Requests, Matplotlib, Git / GitHub
 
@@ -145,3 +184,4 @@ python robustness_test.py
 Building at the intersection of computer vision, deep learning security, and digital privacy.
 
 [GitHub](https://github.com/Kavyaa156)
+
