@@ -3,6 +3,13 @@ import io
 from PIL import Image, ImageOps
 import streamlit as st
 
+from pathlib import Path
+import sys
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
 from src.immunize import get_device, load_models, protect_pil_image
 
 st.set_page_config(page_title="ImgSecure", layout="wide")
