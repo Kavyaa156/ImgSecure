@@ -1,0 +1,5 @@
+name,eps,steps,alpha,lambda_lpips,cosine_sim,psnr_db,ssim,lpips,meets_all_targets
+lpips0.0_eps0.020_s60,0.02,60,0.001,0.0,-0.1685,37.53,0.8983,0.1617,False
+lpips0.5_eps0.020_s60,0.02,60,0.001,0.5,-0.153,37.71,0.903,0.0196,False
+lpips1.5_eps0.020_s60,0.02,60,0.001,1.5,-0.1187,37.92,0.9069,0.01,False
+lpips3.0_eps0.020_s60,0.02,60,0.001,3.0,-0.1106,38.1,0.9095,0.0077,False

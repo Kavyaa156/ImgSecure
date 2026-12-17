@@ -1,7 +1,7 @@
 import argparse
-from modules.ela import run_ela
-from modules.metadata import extract_metadata
-from modules.noise import run_noise_analysis
+from src.modules.ela import run_ela
+from src.modules.metadata import extract_metadata
+from src.modules.noise import run_noise_analysis
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

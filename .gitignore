@@ -1,11 +1,33 @@
-.venv/
+# Byte-compiled / virtual environments
 __pycache__/
-*.pyc
-.ipynb_checkpoints/
-# Ignore temporary Matplotlib prediction outputs
-prediction_*.jpg
-prediction_*.png
-test_images/
-adversarial_image.png
-adversarial_noise.png
-output/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
+# Model weights, checkpoints & large artifacts
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.safetensors
+*.bin
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Optional local output folders (uncomment if you don't want generated outputs tracked)
+# output/
+# result/
