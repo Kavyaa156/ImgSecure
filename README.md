@@ -2,13 +2,27 @@
 
 **AI-Powered Image Forensics & Adversarial Immunization Toolkit**
 
-ImgSecure is a dual-phase digital safety architecture. **Phase 0** provides forensic tools to detect image tampering, metadata manipulation, and generative AI artifacts. **Phase 1** implements active adversarial immunization, utilizing gradient-based attacks (FGSM and PGD) on multimodal vision encoders to protect digital media from unauthorized AI scrapers and deepfake manipulation.
+ImgSecure adds subtle, imperceptible adversarial perturbations to images before they are shared online to disrupt visual feature extraction and unauthorized AI model usage. It pairs a forensic detection suite (**Phase 0**) with active PGD adversarial immunization (**Phase 1**) and an interactive Streamlit web app (`app.py`) backed by `immunize.py`.
 
 ---
 
-## 🛡️ Why This Exists
+## 🛡️ Why This Exists & Threat Model
 
 Non-consensual image manipulation, unauthorized web scraping, and deepfakes pose critical threats to digital privacy and creative safety. ImgSecure bridges the gap between passive forensic detection and active defensive immunization—providing developers and creators the tools to audit and secure digital media.
+
+### Threat Model
+ImgSecure protects personal photos, diagrams, and visual assets against **unauthorized AI ingestion, automated visual indexing/retrieval, and style mimicry or generative manipulation** by third-party vision models.
+- **Assumed Attacker & Boundary:** An adversary collects images posted online and feeds them into vision encoders or generative/editing pipelines to extract embeddings or synthesize altered media without consent. Perturbations are bounded within $\epsilon$ budgets on a surrogate vision encoder (CLIP `ViT-B/32`) to preserve human visual quality, and do not prevent non-AI manual edits, screenshots, or platform/access-control bypasses.
+
+---
+
+## 🧠 How It Works
+
+Instead of altering an image's visible subject dramatically, ImgSecure nudges pixel values using **Projected Gradient Descent (PGD)** so vision models see a shifted embedding while human viewers see nearly the same image.
+1. **Aspect-Preserving Prep (`224×224`):** Non-square images are resized while keeping aspect ratio and padded onto a `224×224` canvas (`resize_and_pad_224`) so subjects and diagrams are not stretched or squished[cite: 6].
+2. **Iterative PGD Optimization:** Over a fixed number of steps, pixel updates stay within an $\epsilon$ budget (`Low`: `eps=0.015`, `Medium`: `eps=0.020`, `High`: `eps=0.030`) to push **CLIP (`ViT-B/32`)** embeddings away from the original representation.
+3. **Perceptual Regularization:** In `Medium` (`lpips3.0_eps0.020_s60`), an **LPIPS** loss term (`lambda_lpips=3.0`) penalizes perceptual distortion to balance embedding drift and visual stealth.
+4. **Threshold & UI Verification:** Outputs are checked against target thresholds—**CLIP Cosine Similarity (`< 0.75`)**, **PSNR (`> 35 dB`)**, **SSIM (`> 0.95`)**, and **LPIPS (`< 0.05`)**—with `PASS`/`FAIL` indicators and distinct per-preset PNG downloads in `app.py`[cite: 5].
 
 ---
 
@@ -82,6 +96,16 @@ Three representative candidates were then validated across the transformation su
 
 - **Final Choice Justification:** **`lpips3.0_eps0.020_s60`** is selected as the primary stealth-tuned configuration (`LPIPS = 0.0040`, `PSNR = 37.53 dB`, `SSIM = 0.9561`, passing 7/8 transforms) when minimizing visible distortion is priority one. **`eps0.015_s30`** (`PSNR = 39.23 dB`, `SSIM = 0.9693`, `LPIPS = 0.0455`) serves as a stronger unregularized fallback under noise (`0.1749` vs. `0.4203`) and compression (`0.5011` at `Q=75`, `0.7912` at `Q=50`), while `base_eps0.030_s30` passes all 8 transforms (`0.6129` at `Q=50`) at the cost of visible quality (`LPIPS = 0.1527`).
 
+### Results & Sample UI Metrics
+In addition to the benchmark sweeps above, UI tests on a dark-toned botanical photo highlight how presets behave on real photos:
+
+| Run / Preset | CLIP Cosine Sim (`< 0.75`) | PSNR (`> 35 dB`) | SSIM (`> 0.95`) | LPIPS (`< 0.05`) | Notes |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **UI Medium (padded, `eps=0.020`, `s60`, `lpips=3.0`)**[cite: 5, 6] | `-0.1360` (Pass)[cite: 5] | `37.84 dB` (Pass)[cite: 5] | `0.9157` (Fail)[cite: 5] | `0.0074` (Pass)[cite: 5] | Aspect-preserved `224×224` padding; low LPIPS, `SSIM` below `0.95` on dark detail[cite: 5, 6]. |
+| **UI High (unpadded, `eps=0.030`, `lpips=0.0`)**[cite: 3, 4] | `-0.1626` (Pass)[cite: 3] | `33.60 dB` (Fail)[cite: 3] | `0.8582` (Fail)[cite: 3] | `0.1769` (Fail)[cite: 3] | Strong CLIP drift, but visible grid/texture artifacts and misses PSNR/SSIM/LPIPS targets[cite: 3, 4]. |
+
+- **Sample Images:** Place your UI screenshots (side-by-side comparison and metric badges) in `output/` or `assets/` and embed them here, e.g. `![UI Medium Result](assets/ui_medium_result.png)`.
+
 ---
 
 ## ⚠️ Limitations
@@ -89,8 +113,8 @@ Three representative candidates were then validated across the transformation su
 Documenting boundary conditions clarifies where current Phase 1 protections hold and where stronger defenses are needed:
 
 - **Aggressive JPEG Compression (`Q=50`) & Perceptual Regularization Trade-Off:** Both visual-target candidates fail at `jpeg_q50` (`0.7912` for `eps0.015_s30` and `0.8266` for `lpips3.0_eps0.020_s60`), and `lpips3.0_eps0.020_s60` shows higher drift than `eps0.015_s30` under Gaussian noise (`0.4203` vs. `0.1749`) and `jpeg_q75` (`0.6613` vs. `0.5011`) because perceptual constraints trade off some drift margin for visual stealth.
-- **Spatial Resizing & Baseline Compression:** Resizing (`50% -> 100%`) and `Q=75` remain stress points on the baseline benchmark (`0.7689` and `0.7568`), even where `224x224` candidate checks stay below `0.75`.
-- **Single-Encoder & Non-EoT Scope:** Perturbations are optimized against a single CLIP vision encoder (`clip-vit-base-patch32`) without Expectation over Transformation (EoT) training, and quality tuning benchmarks were evaluated on a `224x224` reference image, so cross-model transferability and multi-image generalization remain Phase 2 targets.
+- **Spatial Resizing, Padding & Baseline Compression:** Resizing (`50% -> 100%`) and `Q=75` remain stress points on the baseline benchmark (`0.7689` and `0.7568`), while padding non-square images adds borders that slightly alter CLIP's input context and can show faint boundary texture at higher budgets[cite: 6].
+- **Single-Encoder, Adaptive Attacks & Non-EoT Scope:** Perturbations are optimized against a single CLIP vision encoder (`clip-vit-base-patch32`) without Expectation over Transformation (EoT) training or adaptive attack/purification defenses, and quality tuning benchmarks were evaluated on a `224x224` reference image, so cross-model transferability and adaptive resilience remain ongoing targets.
 
 ---
 
@@ -104,6 +128,8 @@ IMGSECURE/
 │   └── noise.py            # Noise pattern analysis 
 ├── output/                 # Generated forensic, tuning, and adversarial artifacts
 ├── test_images/            # Sample images for testing
+├── app.py                  # Interactive Streamlit dashboard for image protection
+├── immunize.py             # Core PGD immunization & model loading helpers
 ├── analyze.py              # CLI entry point for forensics
 ├── encoder_attack.py       # PGD & FGSM CLIP encoder immunization pipeline
 ├── robustness_test.py           # Baseline transformation robustness evaluation
@@ -112,9 +138,11 @@ IMGSECURE/
 ├── resnet.py               # ResNet-50 batch inference & prediction plots
 ├── train.py                # Environment/GPU check & training scaffold
 └── README.md
+
 ```
 
 ---
+
 ## 🚀 Setup & Installation
 
 Clone the repository and install the required dependencies:
@@ -124,7 +152,8 @@ git clone [https://github.com/Kavyaa156/ImgSecure.git](https://github.com/Kavyaa
 cd ImgSecure
 python -m venv .venv
 source .venv/bin/activate       # Windows: .venv\Scripts\activate
-pip install torch torchvision ftfy regex tqdm scikit-image pillow opencv-python numpy matplotlib lpips
+pip install torch torchvision ftfy regex tqdm scikit-image pillow opencv-python numpy matplotlib lpips streamlit
+
 
 ```
 
@@ -134,10 +163,18 @@ pip install torch torchvision ftfy regex tqdm scikit-image pillow opencv-python 
 
 ## 💻 Usage
 
+### Launch Streamlit Web App
+
+```bash
+streamlit run app.py
+
+```
+
 ### Run Forensic Analysis (Phase 0)
 
 ```bash
 python analyze.py test_images/your_image.jpeg
+
 
 ```
 
@@ -145,6 +182,7 @@ python analyze.py test_images/your_image.jpeg
 
 ```bash
 python encoder_attack.py
+
 
 ```
 
@@ -155,6 +193,7 @@ python encoder_attack.py
 ```bash
 python robustness_test.py
 
+
 ```
 
 ### Run Quality Tuning & Candidate Transform Validation
@@ -163,7 +202,16 @@ python robustness_test.py
 python quality_tuning.py
 python transform_check.py
 
+
 ```
+
+---
+
+## 📚 References
+
+1. **Goodfellow, I. J., Shlens, J., & Szegedy, C. (2014).** *Explaining and Harnessing Adversarial Examples*. arXiv:1412.6572.
+2. **Salman, H., Khaddaj, A., Leclerc, G., Ilyas, A., & Madry, A. (2023).** *Raising the Cost of Malicious AI-Powered Image Editing* (PhotoGuard). Proceedings of the 40th International Conference on Machine Learning (ICML), PMLR 202.
+3. **Shan, S., Cryan, J., Wenger, E., Zheng, H., Hanocka, R., & Zhao, B. Y. (2023).** *Glaze: Protecting Artists from Style Mimicry by Text-to-Image Models*. Proceedings of the 32nd USENIX Security Symposium.
 
 ---
 
@@ -173,7 +221,7 @@ python transform_check.py
 * **Computer Vision & Image Processing:** OpenCV (`cv2`), Pillow (`PIL`), NumPy, Scikit-Image (`skimage` for PSNR/SSIM structural metrics)
 * **Adversarial Optimization & Security:** Projected Gradient Descent (PGD), Fast Gradient Sign Method (FGSM), perceptual loss regularization ($\lambda_{\text{LPIPS}}$), L₂-norm clipping, Epsilon-ball tensor projections
 * **Image Forensics (Phase 0):** Error Level Analysis (ELA), EXIF metadata inspection, high-frequency spatial noise filtering via Gaussian blurring
-* **Development Environment & Utilities:** Python, Requests, Matplotlib, Git / GitHub
+* **Interactive UI & Tooling:** Streamlit, Requests, Matplotlib, Git / GitHub
 
 ---
 
@@ -184,4 +232,3 @@ python transform_check.py
 Building at the intersection of computer vision, deep learning security, and digital privacy.
 
 [GitHub](https://github.com/Kavyaa156)
-
